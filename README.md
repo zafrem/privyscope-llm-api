@@ -1,4 +1,12 @@
-# privyscope-hybrid-jev
+# privyscope-llm-token-minimization
+
+> **Naming.** This repository is the former `privyscope-hybrid-jev`. The GitHub repo and the Python
+> package (`privyscope-hybrid-jev`, import `privyscope_hybrid_jev`) still carry the old name; the code has
+> not been renamed yet, so the install and CLI lines below use the current package name.
+
+This stage is meant for setups that also call external LLMs, where every token costs money. It never
+generates text, so it adds no output tokens, and its prompt has no instruction text, only the candidate
+and its context (`Text: ... / Candidate: ... / Answer:`).
 
 A trained scorer for [privyscope](https://github.com/zafrem/privyscope) PII candidates. A small LoRA
 adapter and a linear decision head sit on a pinned open base model; for each candidate span it makes
@@ -28,3 +36,19 @@ the `privyscope.stages` hook. It is independent of `privyscope-local-llm`.
 (codes as in `--lang`). Detection runs among the installed language packs plus the listed ones, exactly
 like `Privyscope.auto()`; it needs the privyscope core installed. Spans whose label the head was not
 trained on (URL, IP, ...) are never scored, so the stage cannot delete or re-label them.
+
+## Token cost
+
+Prompt tokens per candidate, mean over 77 candidates from synthetic English sentences, counted with the
+Qwen tokenizer of `qwen3.5:9b` on Ollama 0.40.16 (1 output token each in the Ollama runs):
+
+| Setup | Prompt tokens |
+|---|---|
+| `privyscope-local-llm`, `judge: choice` (default) | 179 |
+| `privyscope-local-llm`, `judge: binary` | 112 |
+| this module's prompt format (proxy count, same tokenizer) | 56 |
+
+The last row counts only the prompt format. This module's own base model was not run for this
+comparison (it needs a trained artifact and torch), and its tokenizer differs from Qwen's, so the number
+is a proxy and **no end-to-end saving is claimed**. For long contexts the candidate text dominates the
+prompt, so the gap from the instruction text shrinks.
