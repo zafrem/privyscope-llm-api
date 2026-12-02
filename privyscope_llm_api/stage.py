@@ -1,108 +1,150 @@
-"""The ``privyscope.stages`` refinement stage."""
+"""The ``privyscope.stages`` refinement stage for online LLM APIs."""
 from __future__ import annotations
 
 import logging
 import threading
+from collections import OrderedDict
+from dataclasses import dataclass
 from typing import List, Optional, Sequence
 
-from .artifact import KNOWN_LABELS, NONE, check_labels
-from .candidates import candidate_windows, context_for
-from .config import JevConfig
+from .config import LLMAPIConfig
+from .scorer import NONE, ChoiceMenu, ScoringError, binary_prompt, choice_probs, p_yes
 from .types import Span
 
 log = logging.getLogger(__name__)
 
 
-class JevStage:
-    """Verify (and optionally extend) detections with the trained head.
+@dataclass
+class Usage:
+    calls: int = 0
+    cache_hits: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    skipped_over_cap: int = 0
 
-    ``verify``: scores spans other stages proposed; drops false positives, re-labels.
-    ``extend``: also scores token windows so the model can add spans.
-    Scoring errors propagate; the core skips a failing stage and keeps the incoming spans.
+
+def masked_context(text: str, span: Span, others: Sequence[Span], chars: int, mask: bool) -> str:
+    """Text around ``span``; other detected spans become ``<LABEL>`` so they are not sent."""
+    lo, hi = max(0, span.start - chars), min(len(text), span.end + chars)
+    if not mask:
+        return text[lo:hi]
+    out, pos = [], lo
+    for o in sorted(others, key=lambda s: s.start):
+        if o.end <= lo or o.start >= hi or o == span:
+            continue
+        if o.start > pos:
+            out.append(text[pos:o.start])
+        out.append(f"<{o.label}>")
+        pos = max(pos, min(o.end, hi))
+    out.append(text[pos:hi])
+    return "".join(out)
+
+
+class LLMAPIStage:
+    """Verify detections with an online LLM: drop spans the model says are wrong.
+
+    Only spans the model stage found are sent by default, each with a short context in which every
+    other detected span is masked. A provider error on one candidate keeps that span.
     """
 
-    def __init__(self, config: JevConfig, scorer=None) -> None:
+    def __init__(self, config: LLMAPIConfig, provider=None) -> None:
+        if not config.consent:
+            raise ValueError(
+                "llm-api sends candidate text to a third-party API. Set `consent: true` in the "
+                "stage config to confirm that is acceptable for your data."
+            )
         self.config = config
-        if scorer is None:
-            from .loader import load  # lazy: torch/transformers/peft only when really loading
+        self.provider = provider or config.make_provider()
+        self.menu = ChoiceMenu(config.labels) if config.judge == "choice" else None
+        self.usage = Usage()
+        self._cache: "OrderedDict[str, object]" = OrderedDict()
+        self._lock = threading.Lock()
 
-            scorer = load(config.model, device=config.device, cache_dir=config.cache_dir,
-                          base_revision=config.base_revision, batch_size=config.batch_size)
-        check_labels(scorer.meta, KNOWN_LABELS)
-        self.scorer = scorer
-        self._detect = None
-        self._avail: set = set()
-        if config.langs:
+    # -- cache + accounting -------------------------------------------------
+    def _lookup(self, prompt: str):
+        with self._lock:
+            if prompt in self._cache:
+                self._cache.move_to_end(prompt)
+                self.usage.cache_hits += 1
+                return self._cache[prompt]
+        return None
+
+    def _store(self, prompt: str, value) -> None:
+        with self._lock:
+            self._cache[prompt] = value
+            while len(self._cache) > self.config.cache_size:
+                self._cache.popitem(last=False)
+
+    def _ask(self, prompts: List[str]):
+        """Verdicts for ``prompts`` (cache first); an unreadable answer is ``None``."""
+        results: List[Optional[object]] = [self._lookup(p) for p in prompts]
+        todo = [i for i, r in enumerate(results) if r is None]
+        unique = list(dict.fromkeys(prompts[i] for i in todo))
+        answers = self.provider.ask_many(unique) if unique else []
+        by_prompt = {}
+        for prompt, ans in zip(unique, answers):
+            with self._lock:
+                self.usage.calls += 1
+                self.usage.prompt_tokens += ans.prompt_tokens
+                self.usage.completion_tokens += ans.completion_tokens
             try:
-                from privyscope._core.detect import detect_language
-                from privyscope._core.plugins import installed_languages
-            except ImportError as exc:  # the language gate needs the core's detector
-                raise ImportError("JevConfig.langs needs the privyscope core installed") from exc
-            try:
-                installed = set(installed_languages())
-            except Exception:  # noqa: BLE001 - a broken plugin must not disable detection routing
-                installed = set()
-            # detect among installed + enabled languages, like Privyscope.auto(): detect_language falls
-            # back to the sole available code, so detecting among only the enabled ones would never skip.
-            self._avail = set(config.langs) | installed
-            self._detect = detect_language
+                value = p_yes(ans) if self.menu is None else choice_probs(ans, self.menu)
+            except ScoringError as exc:
+                log.warning("llm-api: %s; the span is kept", exc)
+                continue
+            by_prompt[prompt] = value
+            self._store(prompt, value)
+        return [results[i] if results[i] is not None else by_prompt.get(prompts[i]) for i in range(len(prompts))]
 
-    @staticmethod
-    def _best(probs) -> str:
-        return max((k for k in probs if k != NONE), key=probs.get)
-
+    # -- the stage ----------------------------------------------------------
     def refine(self, text: str, spans: Sequence[Span], regex_spans: Sequence[Span] = ()) -> List[Span]:
         cfg = self.config
         spans = list(spans)
-        if self._detect is not None and self._detect(text, self._avail) not in cfg.langs:
-            return spans  # not one of the enabled languages: leave detections untouched
         trusted = set(regex_spans) if cfg.skip_verified else set()
-        known = set(self.scorer.meta.labels)  # the head cannot judge labels it was never trained on (URL, IP, ...)
-        to_check = [s for s in spans if s not in trusted and s.label in known]
-        windows = (candidate_windows(text, spans, cfg.max_ngram, cfg.max_candidates)
-                   if cfg.mode == "extend" else [])
-        items = [(context_for(text, s, cfg.context_chars), text[s.start : s.end]) for s in to_check]
-        items += [(context_for(text, Span("", a, b), cfg.context_chars), text[a:b]) for a, b in windows]
-        if not items:
-            return spans
-        probs = self.scorer.probabilities(items)
+        eligible = [s for s in spans if s not in trusted and s.label in cfg.labels]
+        self.usage.skipped_over_cap += max(0, len(eligible) - cfg.max_candidates)
+        checked = eligible[: cfg.max_candidates]
 
-        verdict = {}
-        for s, p in zip(to_check, probs):
-            verdict[s] = None if p[NONE] >= cfg.none_threshold else Span(self._best(p), s.start, s.end)
-        out = [v for v in (verdict.get(s, s) for s in spans) if v is not None]
+        prompts = []
+        for s in checked:
+            ctx = masked_context(text, s, spans, cfg.context_chars, cfg.mask_context)
+            cand = text[s.start:s.end]
+            prompts.append(
+                binary_prompt(s.label, cfg.labels[s.label], ctx, cand)
+                if self.menu is None else self.menu.prompt(ctx, cand)
+            )
+        verdicts = self._ask(prompts)
 
-        added = []
-        for (a, b), p in zip(windows, probs[len(to_check):]):
-            label = self._best(p)
-            if p[NONE] < cfg.none_threshold and p[label] >= cfg.accept_threshold:
-                added.append((p[label], Span(label, a, b)))
-        taken: List[Span] = []
-        for _score, cand in sorted(added, key=lambda t: (-t[0], -(t[1].end - t[1].start))):
-            if not any(not (cand.end <= t.start or cand.start >= t.end) for t in taken):
-                taken.append(cand)
-        return sorted(out + taken, key=lambda s: s.start)
+        replace = {}
+        for s, v in zip(checked, verdicts):
+            if v is None:
+                continue
+            if self.menu is None:
+                if 1.0 - v >= cfg.none_threshold:
+                    replace[s] = None
+            elif v[NONE] >= cfg.none_threshold:
+                replace[s] = None
+            else:
+                best = max((k for k in v if k != NONE), key=v.get)
+                replace[s] = Span(best, s.start, s.end)
+        return [r for r in (replace.get(s, s) for s in spans) if r is not None]
 
 
 class _DefaultStage:
-    """Entry-point object. A no-op until a model is configured via env/YAML."""
+    """Entry-point object: inert until configured, consented to, and a key is stored."""
 
     def __init__(self) -> None:
-        self._inner: Optional[JevStage] = None
+        self._inner: Optional[LLMAPIStage] = None
         self._resolved = False
-        self._lock = threading.Lock()
 
     def refine(self, text, spans, regex_spans=()):
         if not self._resolved:
-            with self._lock:  # concurrent first calls must not each load a multi-GB model
-                if not self._resolved:
-                    try:
-                        cfg = JevConfig.from_env()
-                        self._inner = JevStage(cfg) if cfg.configured else None
-                    except Exception as exc:  # noqa: BLE001 - misconfig: say so once, then stay a no-op
-                        log.error("privyscope-llm-api disabled, could not load the model: %s", exc)
-                        self._inner = None
-                    self._resolved = True
+            self._resolved = True
+            try:
+                cfg = LLMAPIConfig.from_env()
+                self._inner = LLMAPIStage(cfg) if cfg.configured else None
+            except Exception as exc:  # noqa: BLE001 - bad config/key/consent: stay off, say why once
+                log.error("llm-api is disabled: %s", exc)
         return list(spans) if self._inner is None else self._inner.refine(text, spans, regex_spans)
 
 

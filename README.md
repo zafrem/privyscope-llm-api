@@ -1,54 +1,98 @@
 # privyscope-llm-api
 
-> **Naming.** This is the online-LLM module, formerly `privyscope-hybrid-jev` (package
-> `privyscope_hybrid_jev`); its local counterpart is `privyscope-llm-local`. The `PRIVYSCOPE_JEV_*`
-> environment variables keep their old names.
+Verify [privyscope](https://github.com/zafrem/privyscope) detections with an online LLM: **OpenAI, Gemini
+or Claude**. For each span the NER model found, the LLM answers one short question ("is this really a
+`<label>`?") and a wrong one is dropped. Its local counterpart is `privyscope-llm-local`.
 
-This stage is meant for setups that also call external LLMs, where every token costs money. It never
-generates text, so it adds no output tokens, and its prompt has no instruction text, only the candidate
-and its context (`Text: ... / Candidate: ... / Answer:`).
-
-A trained scorer for [privyscope](https://github.com/zafrem/privyscope) PII candidates. A small LoRA
-adapter and a linear decision head sit on a pinned open base model; for each candidate span it makes
-one forward pass and returns a probability per entity label plus `NONE`. Nothing is generated, so there
-is no text to parse and no output to go wrong. It runs as a privyscope refinement stage that can
-drop false positives, fix labels and, in `extend` mode, add spans.
+> Formerly `privyscope-hybrid-jev` (a trained local scorer). That code is gone; this package is a rewrite.
 
 ```bash
-pip install "privyscope-llm-api[torch]"
-export PRIVYSCOPE_JEV_MODEL=<hub repo id or local artifact dir>
+pip install privyscope-llm-api           # or: privyscope stages install llm-api
+privyscope stages configure llm-api provider=claude model=<model id> consent=true
+privyscope stages key llm-api set claude # hidden prompt; the key is stored encrypted
+python -m privyscope_llm_api test        # one real call to check provider, model and key
 ```
 
-With the model set, every `privyscope` engine runs the stage automatically (it registers under the
-`privyscope.stages` entry point). With no model set it does nothing and loads nothing. For more
-options use a YAML file via `PRIVYSCOPE_JEV_CONFIG` (see `JevConfig`: `mode`, `none_threshold`,
-`skip_verified`, `device`, ...). `python -m privyscope_llm_api calibrate` tunes the thresholds on
-your labelled data and refuses to write a config that does not beat the no-stage baseline.
+## Data leaves your machine
 
-The wheel contains no weights. The adapter, head, labels and temperature are one artifact
-(`jev_meta.json`, `head.safetensors`, `adapter/`) hosted on the Hugging Face Hub; the base model is
-pinned by revision in the artifact and is downloaded separately. It needs a privyscope core that has
-the `privyscope.stages` hook. It is independent of `privyscope-llm-local`.
+This stage sends candidate text to a third party. It is therefore off until you set `consent: true`.
+To send less, the context around a candidate is only 80 characters and **every other detected span in it is
+replaced by `<LABEL>`**, so a phone number or e-mail next to a name is not sent. The candidate itself is sent,
+because the model cannot judge it otherwise. Regex hits are not sent at all (`skip_verified`). Do not use this
+stage on data that must not leave your environment.
 
-## Enabling it for some languages only
+## API keys are stored encrypted
 
-`langs: [ko, ja]` in the YAML config runs the stage only for texts the core detects as those languages
-(codes as in `--lang`). Detection runs among the installed language packs plus the listed ones, exactly
-like `Privyscope.auto()`; it needs the privyscope core installed. Spans whose label the head was not
-trained on (URL, IP, ...) are never scored, so the stage cannot delete or re-label them.
+A key is never written to a config file or an environment variable, and provider variables such as
+`OPENAI_API_KEY` are not read. Configs carry only the key's **name**; a plain `api_key:` in a YAML file is
+refused with an error. Keys are read from a hidden prompt (or `--stdin`), never from command-line arguments.
 
-## Token cost
+| Backend | Where the key lives | Encryption |
+|---|---|---|
+| `keyring` (used when available) | macOS Keychain, Windows Credential Locker, Linux Secret Service | by the operating system, tied to your login |
+| `file` (fallback, e.g. headless Linux) | `~/.config/privyscope/llm-api/vault.enc`, mode 0600 | AES-256-GCM, key from your passphrase via scrypt; key names are encrypted too |
 
-Prompt tokens per candidate, mean over 77 candidates from synthetic English sentences, counted with the
-Qwen tokenizer of `qwen3.5:9b` on Ollama 0.40.16 (1 output token each in the Ollama runs):
+```bash
+privyscope stages key llm-api set openai            # same as: python -m privyscope_llm_api key set openai
+privyscope stages key llm-api list                  # names only
+privyscope stages key llm-api delete openai
+privyscope stages key llm-api backend               # which backend is active
+printf '%s' "$KEY" | python -m privyscope_llm_api key set openai --stdin   # for scripts
+```
 
-| Setup | Prompt tokens |
-|---|---|
-| `privyscope-llm-local`, `judge: choice` (default) | 179 |
-| `privyscope-llm-local`, `judge: binary` | 112 |
-| this module's prompt format (proxy count, same tokenizer) | 56 |
+The `file` backend asks for its passphrase in the terminal. With no terminal (a server) it reads
+`PRIVYSCOPE_VAULT_PASSPHRASE`; that variable holds the passphrase, not the API key, but anyone who can read
+it can open the vault, so prefer `keyring` where you can. Force a backend with `--backend` or
+`PRIVYSCOPE_SECRET_BACKEND=keyring|file`. Error messages and logs never contain a key; HTTP error bodies
+are scrubbed of it. While the stage runs, the key is held in process memory, as with any client.
 
-The last row counts only the prompt format. This module's own base model was not run for this
-comparison (it needs a trained artifact and torch), and its tokenizer differs from Qwen's, so the number
-is a proxy and **no end-to-end saving is claimed**. For long contexts the candidate text dominates the
-prompt, so the gap from the instruction text shrinks.
+## Providers and models
+
+Set `provider` (`openai`, `gemini`, `claude`) and `model` exactly as the provider names it. There is no
+default model, so nothing goes stale. Optional `base_url` points an OpenAI-style gateway, proxy or regional
+endpoint. The key goes in a request header (never in a URL).
+
+| Provider | Endpoint | Token probabilities |
+|---|---|---|
+| `openai` | `/chat/completions` | yes (`top_logprobs`) when the model supports it |
+| `gemini` | `models/<model>:generateContent` | yes (`responseLogprobs`) when the model supports it |
+| `claude` | `/messages` | no: the answer is a hard Y/N, so `none_threshold` acts as 0 or 1 |
+
+Where probabilities exist, `none_threshold` is a real confidence cut. If a model rejects `temperature` or
+`logprobs`, the request is retried once without it.
+
+## Keeping the token bill small
+
+- **Short prompt:** one fixed instruction line, then the category, the masked context and the candidate; the
+  answer is capped at `max_output_tokens` (4). In my count this is about 74 prompt tokens per candidate for
+  `judge: binary` and 153 for `judge: choice`, against 112 and 179 for llm-local (which sends a longer context).
+- **Fewer calls:** regex hits are not sent; `max_candidates` (32) caps calls per text and the rest pass
+  through unchecked; identical asks are answered from a cache (`cache_size`).
+- **Counters:** `LLMAPIStage.usage` has `calls`, `cache_hits`, `prompt_tokens`, `completion_tokens`,
+  `skipped_over_cap`, from the provider's own usage report.
+
+## Config
+
+`privyscope stages configure llm-api KEY=VALUE ...` writes `~/.config/privyscope/stages/llm-api.yaml`, or set
+`PRIVYSCOPE_LLM_API_CONFIG=/path/cfg.yaml`. Options: `provider`, `model`, `key_name` (default: the provider),
+`consent`, `base_url`, `judge` (`binary`/`choice`), `none_threshold`, `skip_verified`, `mask_context`,
+`context_chars`, `max_candidates`, `max_output_tokens`, `temperature`, `logprobs`, `cache_size`, `timeout`,
+`concurrency`, `labels`.
+
+```python
+from privyscope import Privyscope
+from privyscope_llm_api import LLMAPIConfig, LLMAPIStage
+
+cfg = LLMAPIConfig(provider="claude", model="claude-haiku-5-5", consent=True)   # key from the vault
+engine = Privyscope.from_pretrained(lang="en", stages=[LLMAPIStage(cfg)])
+```
+
+## Behaviour and limits
+
+- If the key is missing, the config is invalid or consent is off, the stage stays off and logs why once.
+- A provider error, or an answer that is not Y/N, keeps that span. An LLM failure never removes detections.
+- **Tested against local fake servers only** (request shape, headers, parsing, retries, key scrubbing). It has
+  not been run against the real OpenAI, Gemini or Claude services, and the token counts above were measured
+  with a Qwen tokenizer, not those providers' tokenizers. Run `python -m privyscope_llm_api test` once with
+  your own key before relying on it.
+- The `privyscope-llm-local` module still takes an optional `api_key` in its config; use it for local servers only.

@@ -4,16 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "privyscope-llm-api"
-version = "0.1.7"
-description = "Trained LoRA + decision-head scorer for privyscope PII candidates (single forward pass, no generation)"
+version = "0.2.0"
+description = "Verify privyscope detections with an online LLM (OpenAI, Gemini, Claude); API keys are stored encrypted"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "Apache-2.0" }
 authors = [{ name = "privyscope" }]
-dependencies = ["PyYAML>=6.0"]
+dependencies = ["PyYAML>=6.0", "keyring>=24.0", "cryptography>=41.0"]
 
 [project.optional-dependencies]
-torch = ["torch>=2.4", "transformers>=4.38", "peft>=0.10", "safetensors>=0.4", "huggingface_hub>=0.20"]
 dev = ["pytest>=7.0"]
 
 # Registers the stage with the privyscope core. Unconfigured it is a no-op.
