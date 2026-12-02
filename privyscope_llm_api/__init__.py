@@ -4,4 +4,4 @@ from .secrets import SecretError
 from .stage import LLMAPIStage, default_stage
 
 __all__ = ["LLMAPIConfig", "LLMAPIStage", "SecretError", "default_stage"]
-__version__ = "1.0.0"
+__version__ = "0.2.0"
