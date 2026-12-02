@@ -1,9 +1,9 @@
 import pytest
 
-from privyscope_hybrid_jev.artifact import JevMeta
-from privyscope_hybrid_jev.config import JevConfig
-from privyscope_hybrid_jev.stage import JevStage, _DefaultStage
-from privyscope_hybrid_jev.types import Span
+from privyscope_llm_api.artifact import JevMeta
+from privyscope_llm_api.config import JevConfig
+from privyscope_llm_api.stage import JevStage, _DefaultStage
+from privyscope_llm_api.types import Span
 
 LABELS = ["PER", "LOC"]
 TEXT = "Contact Alice Kim at Main Street 5. Ask Bob."
@@ -79,8 +79,8 @@ def test_importing_and_running_unconfigured_stage_never_imports_torch():
 
     code = (
         "import sys; sys.modules['privyscope'] = None  # block the core: it may pull torch itself\n"
-        "from privyscope_hybrid_jev.stage import default_stage\n"
-        "from privyscope_hybrid_jev.types import Span\n"
+        "from privyscope_llm_api.stage import default_stage\n"
+        "from privyscope_llm_api.types import Span\n"
         "s = [Span('PER', 0, 3)]\n"
         "assert default_stage.refine('abc', s, []) == s\n"
         "assert 'torch' not in sys.modules, 'torch was imported'\n"
@@ -101,7 +101,7 @@ def test_spans_with_labels_the_head_was_not_trained_on_are_left_alone():
 
 
 def test_failed_load_is_attempted_once_and_stays_a_noop(monkeypatch):
-    import privyscope_hybrid_jev.stage as st
+    import privyscope_llm_api.stage as st
 
     calls = []
 
@@ -123,7 +123,7 @@ def test_concurrent_first_calls_load_the_model_once(monkeypatch):
     import threading
     import time
 
-    import privyscope_hybrid_jev.stage as st
+    import privyscope_llm_api.stage as st
 
     calls = []
 

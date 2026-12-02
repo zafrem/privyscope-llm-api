@@ -1,10 +1,10 @@
 import pytest
 
-from privyscope_hybrid_jev.artifact import JevMeta
-from privyscope_hybrid_jev.calibrate import (CachingScorer, calibrate, config_to_yaml, evaluate, grid,
+from privyscope_llm_api.artifact import JevMeta
+from privyscope_llm_api.calibrate import (CachingScorer, calibrate, config_to_yaml, evaluate, grid,
                                              micro_f1, split)
-from privyscope_hybrid_jev.config import JevConfig
-from privyscope_hybrid_jev.types import Span
+from privyscope_llm_api.config import JevConfig
+from privyscope_llm_api.types import Span
 
 LABELS = ["PER", "LOC"]
 

@@ -100,7 +100,7 @@ class _DefaultStage:
                         cfg = JevConfig.from_env()
                         self._inner = JevStage(cfg) if cfg.configured else None
                     except Exception as exc:  # noqa: BLE001 - misconfig: say so once, then stay a no-op
-                        log.error("privyscope-hybrid-jev disabled, could not load the model: %s", exc)
+                        log.error("privyscope-llm-api disabled, could not load the model: %s", exc)
                         self._inner = None
                     self._resolved = True
         return list(spans) if self._inner is None else self._inner.refine(text, spans, regex_spans)

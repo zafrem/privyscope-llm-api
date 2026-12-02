@@ -9,9 +9,9 @@ pytest.importorskip("privyscope")
 from privyscope._api import Privyscope  # noqa: E402
 from privyscope._core.regex_filter import RegexFilter  # noqa: E402
 
-from privyscope_hybrid_jev.artifact import JevMeta  # noqa: E402
-from privyscope_hybrid_jev.config import JevConfig  # noqa: E402
-from privyscope_hybrid_jev.stage import JevStage  # noqa: E402
+from privyscope_llm_api.artifact import JevMeta  # noqa: E402
+from privyscope_llm_api.config import JevConfig  # noqa: E402
+from privyscope_llm_api.stage import JevStage  # noqa: E402
 
 RULES = CORE / "tests" / "fixtures" / "regex_rules.min.yaml"
 

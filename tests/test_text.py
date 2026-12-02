@@ -1,9 +1,9 @@
 import pytest
 
-from privyscope_hybrid_jev.candidates import candidate_windows, context_for
-from privyscope_hybrid_jev.config import JevConfig
-from privyscope_hybrid_jev.prompt import build_prompt
-from privyscope_hybrid_jev.types import Span
+from privyscope_llm_api.candidates import candidate_windows, context_for
+from privyscope_llm_api.config import JevConfig
+from privyscope_llm_api.prompt import build_prompt
+from privyscope_llm_api.types import Span
 
 TEXT = "First one. Contact Alice Kim at home. Last."
 

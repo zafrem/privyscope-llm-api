@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from privyscope_hybrid_jev.artifact import KNOWN_LABELS, JevMeta, check_base, check_labels
+from privyscope_llm_api.artifact import KNOWN_LABELS, JevMeta, check_base, check_labels
 
 LABELS = ["PER", "LOC"]
 

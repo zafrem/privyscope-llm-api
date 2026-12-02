@@ -1,8 +1,8 @@
-# privyscope-llm-token-minimization
+# privyscope-llm-api
 
-> **Naming.** This repository is the former `privyscope-hybrid-jev`. The GitHub repo and the Python
-> package (`privyscope-hybrid-jev`, import `privyscope_hybrid_jev`) still carry the old name; the code has
-> not been renamed yet, so the install and CLI lines below use the current package name.
+> **Naming.** This is the online-LLM module, formerly `privyscope-hybrid-jev` (package
+> `privyscope_hybrid_jev`); its local counterpart is `privyscope-llm-local`. The `PRIVYSCOPE_JEV_*`
+> environment variables keep their old names.
 
 This stage is meant for setups that also call external LLMs, where every token costs money. It never
 generates text, so it adds no output tokens, and its prompt has no instruction text, only the candidate
@@ -15,20 +15,20 @@ is no text to parse and no output to go wrong. It runs as a privyscope refinemen
 drop false positives, fix labels and, in `extend` mode, add spans.
 
 ```bash
-pip install "privyscope-hybrid-jev[torch]"
+pip install "privyscope-llm-api[torch]"
 export PRIVYSCOPE_JEV_MODEL=<hub repo id or local artifact dir>
 ```
 
 With the model set, every `privyscope` engine runs the stage automatically (it registers under the
 `privyscope.stages` entry point). With no model set it does nothing and loads nothing. For more
 options use a YAML file via `PRIVYSCOPE_JEV_CONFIG` (see `JevConfig`: `mode`, `none_threshold`,
-`skip_verified`, `device`, ...). `python -m privyscope_hybrid_jev calibrate` tunes the thresholds on
+`skip_verified`, `device`, ...). `python -m privyscope_llm_api calibrate` tunes the thresholds on
 your labelled data and refuses to write a config that does not beat the no-stage baseline.
 
 The wheel contains no weights. The adapter, head, labels and temperature are one artifact
 (`jev_meta.json`, `head.safetensors`, `adapter/`) hosted on the Hugging Face Hub; the base model is
 pinned by revision in the artifact and is downloaded separately. It needs a privyscope core that has
-the `privyscope.stages` hook. It is independent of `privyscope-local-llm`.
+the `privyscope.stages` hook. It is independent of `privyscope-llm-local`.
 
 ## Enabling it for some languages only
 
@@ -44,8 +44,8 @@ Qwen tokenizer of `qwen3.5:9b` on Ollama 0.40.16 (1 output token each in the Oll
 
 | Setup | Prompt tokens |
 |---|---|
-| `privyscope-local-llm`, `judge: choice` (default) | 179 |
-| `privyscope-local-llm`, `judge: binary` | 112 |
+| `privyscope-llm-local`, `judge: choice` (default) | 179 |
+| `privyscope-llm-local`, `judge: binary` | 112 |
 | this module's prompt format (proxy count, same tokenizer) | 56 |
 
 The last row counts only the prompt format. This module's own base model was not run for this

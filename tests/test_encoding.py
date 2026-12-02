@@ -4,8 +4,8 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from privyscope_hybrid_jev.encoding import clip_ids, encode_prompts, last_token_hidden  # noqa: E402
-from privyscope_hybrid_jev.head import LabelHead, load_head, save_head  # noqa: E402
+from privyscope_llm_api.encoding import clip_ids, encode_prompts, last_token_hidden  # noqa: E402
+from privyscope_llm_api.head import LabelHead, load_head, save_head  # noqa: E402
 
 
 class Tok:

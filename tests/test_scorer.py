@@ -5,9 +5,9 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from privyscope_hybrid_jev.artifact import JevMeta  # noqa: E402
-from privyscope_hybrid_jev.head import LabelHead  # noqa: E402
-from privyscope_hybrid_jev.scorer import JevScorer  # noqa: E402
+from privyscope_llm_api.artifact import JevMeta  # noqa: E402
+from privyscope_llm_api.head import LabelHead  # noqa: E402
+from privyscope_llm_api.scorer import JevScorer  # noqa: E402
 
 LABELS = ["PER", "LOC"]  # classes: PER, LOC, NONE
 
