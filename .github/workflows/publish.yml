@@ -1,0 +1,67 @@
+name: Publish privyscope-llm-api
+
+# Builds the sdist + wheel and publishes with PyPI Trusted Publishing (OIDC): no API token is
+# stored in GitHub.
+#   - Publishing a GitHub Release  -> PyPI.
+#   - Manual run (workflow_dispatch) -> TestPyPI, as a dry run.
+# One-time setup, on each index (project -> Publishing -> Add a publisher):
+#   owner zafrem, repository privyscope-llm-api, workflow publish.yml,
+#   environment `pypi` (pypi.org) / `testpypi` (test.pypi.org).
+# Publish the `privyscope` core first: this package is meant to be used with it.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build sdist + wheel
+        run: |
+          python -m pip install --upgrade build twine
+          python -m build
+      - name: Check metadata
+        run: python -m twine check dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish-testpypi:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    environment: testpypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  publish-pypi:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
