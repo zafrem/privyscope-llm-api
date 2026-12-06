@@ -1,4 +1,5 @@
 import json
+import os
 
 import keyring
 import pytest
@@ -50,7 +51,8 @@ def test_file_vault_never_contains_the_key_in_plain_text(vault_env):
     assert KEY.encode() not in raw and b"openai" not in raw   # key and even its name are encrypted
     assert json.loads(raw)["kdf"] == "scrypt"
     assert store.get("openai") == KEY
-    assert (store.path.stat().st_mode & 0o777) == 0o600
+    if os.name != "nt":  # Windows has no POSIX mode bits; the vault is encrypted regardless
+        assert (store.path.stat().st_mode & 0o777) == 0o600
 
 
 def test_wrong_passphrase_and_tampering_are_rejected(vault_env, monkeypatch):
