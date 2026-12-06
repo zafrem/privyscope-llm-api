@@ -1,0 +1,4 @@
+# Dummy API key used by the tests with fake providers/servers (not a real credential).
+c8c997da8caea2457ea8b148b86495771e01bb54:tests/test_cli.py:generic-api-key:8
+c8c997da8caea2457ea8b148b86495771e01bb54:tests/test_providers.py:generic-api-key:10
+c8c997da8caea2457ea8b148b86495771e01bb54:tests/test_secrets.py:generic-api-key:10
