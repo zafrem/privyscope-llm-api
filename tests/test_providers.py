@@ -117,3 +117,37 @@ def test_unreachable_server_is_a_provider_error_without_the_key():
 def test_empty_key_rejected():
     with pytest.raises(ProviderError):
         make_provider(cfg("claude", "http://x"), "")
+
+
+CLAUDE_OK = {"content": [{"type": "text", "text": "Y"}], "usage": {"input_tokens": 25, "output_tokens": 1}}
+
+
+def test_claude_turns_thinking_off_so_a_few_output_tokens_hold_the_answer():
+    srv = Server([(200, CLAUDE_OK)])
+    try:
+        make_provider(cfg("claude", srv.url), KEY).ask("hello")
+    finally:
+        srv.close()
+    assert srv.requests[0]["body"]["thinking"] == {"type": "disabled"}
+
+
+def test_claude_model_that_cannot_disable_thinking_gets_room_and_low_effort():
+    srv = Server([(400, {"error": {"message": "thinking.type.disabled is not supported for this model at any effort level"}}),
+                  (200, CLAUDE_OK)])
+    try:
+        assert make_provider(cfg("claude", srv.url), KEY).ask("hello").text == "Y"
+    finally:
+        srv.close()
+    retry = srv.requests[1]["body"]
+    assert "thinking" not in retry and retry["max_tokens"] >= 1024 and retry["output_config"] == {"effort": "low"}
+
+
+def test_rejected_fields_are_remembered_for_the_next_call():
+    srv = Server([(400, {"error": {"message": "temperature is not supported"}}), (200, CLAUDE_OK), (200, CLAUDE_OK)])
+    try:
+        p = make_provider(cfg("claude", srv.url), KEY)
+        p.ask("one")
+        p.ask("two")
+    finally:
+        srv.close()
+    assert len(srv.requests) == 3 and "temperature" not in srv.requests[2]["body"]

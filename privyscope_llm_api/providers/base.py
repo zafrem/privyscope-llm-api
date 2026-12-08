@@ -25,6 +25,7 @@ class HTTPProvider:
     """Subclasses build the request and parse the reply; this class sends it."""
 
     name = ""
+    optional_fields = ("temperature", "logprobs")  # retried without, if a 400 names one
 
     def __init__(self, config, api_key: str) -> None:
         if not api_key:
@@ -33,6 +34,7 @@ class HTTPProvider:
         self._key = api_key
         self.timeout = config.timeout
         self.concurrency = max(1, config.concurrency)
+        self._rejected: frozenset = frozenset()  # what this model refused; not sent again
 
     # -- subclass hooks -----------------------------------------------------
     def url(self) -> str:
@@ -63,15 +65,18 @@ class HTTPProvider:
 
     def ask(self, prompt: str) -> Answer:
         """One prompt, one short answer. A 400 that names an optional field retries without it."""
-        drop: frozenset = frozenset()
-        for _attempt in range(3):
+        drop = self._rejected
+        for _attempt in range(len(self.optional_fields) + 1):
             try:
                 return self.parse(self._post(prompt, drop))
             except urllib.error.HTTPError as exc:
                 detail = self._scrub(exc.read().decode("utf-8", "replace"))
-                optional = {f for f in ("temperature", "logprobs") if f in detail.lower()} - drop
+                optional = {f for f in self.optional_fields if f in detail.lower()} - drop
+                if "thinking" in optional:
+                    optional.discard("effort")  # such messages mention effort levels; effort itself is fine
                 if exc.code == 400 and optional:
                     drop = drop | optional
+                    self._rejected = self._rejected | optional
                     continue
                 raise ProviderError(f"{self.name} HTTP {exc.code}: {detail}") from None
             except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError) as exc:
