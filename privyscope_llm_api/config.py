@@ -11,7 +11,7 @@ DEFAULT_LABELS: Dict[str, str] = {
     "PHONE": "phone number",
     "ID_NUM": "national or government ID number",
     "EMAIL": "email address",
-    "LOC": "street address",
+    "LOC": "place or address, such as a country, city, district or street",
     "BANK": "bank account or card number",
     "DATE": "private date (e.g. birth date)",
     "SECRET": "password, API key or credential",
