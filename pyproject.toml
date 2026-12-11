@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "privyscope-llm-api"
-version = "0.2.1"
+version = "0.2.2"
 description = "Verify privyscope detections with an online LLM (OpenAI, Gemini, Claude); API keys are stored encrypted"
 readme = "README.md"
 requires-python = ">=3.10"
