@@ -96,3 +96,7 @@ engine = Privyscope.from_pretrained(lang="en", stages=[LLMAPIStage(cfg)])
   with a Qwen tokenizer, not those providers' tokenizers. Run `python -m privyscope_llm_api test` once with
   your own key before relying on it.
 - The `privyscope-llm-local` module still takes an optional `api_key` in its config; use it for local servers only.
+
+---
+
+References: [Showcase](https://privyscope.codeforlife.dev/) · [privyscope (EN)](https://codeforlife.dev/ner-based-pii-openai-privacy-filter-analysis/) ([KO](https://codeforlife.dev/ner-%ea%b0%9c%ec%9d%b8%ec%a0%95%eb%b3%b4-%eb%b9%84%ec%8b%9d%eb%b3%84%ed%99%94-%ea%b8%b0%ec%88%a0-openai-privacy-filter-privyscope/)) · [JEV notes (EN)](https://codeforlife.dev/jev-concept-and-comparison-of-two-open-source/) ([KO](https://codeforlife.dev/jev-%ea%b0%9c%eb%85%90-%ec%a0%95%eb%a6%ac%ec%99%80-%eb%91%90-%ec%98%a4%ed%94%88%ec%86%8c%ec%8a%a4-%ea%b5%ac%ed%98%84-%eb%b9%84%ea%b5%90/)) · [codeforlife.dev](https://codeforlife.dev/)
